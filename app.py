@@ -1,9 +1,14 @@
 import streamlit as st
-import ollama
 import random
 from pathlib import Path
+from openai import OpenAI
 
-st.set_page_config(page_title="Dori AI", page_icon="✨", layout="centered")
+# --- Настройка страницы и иконки ---
+st.set_page_config(page_title="Dori AI", page_icon="dori_face.png", layout="centered")
+
+# --- Ключ (берется из секретов Streamlit) ---
+api_key = st.secrets.get("GPTUNNEL_API_KEY", "Ошибка: нет ключа")
+client = OpenAI(api_key=api_key, base_url="https://gptunnel.ru/v1")
 
 def load_words():
     p = Path("words.txt")
@@ -16,32 +21,31 @@ if "messages" not in st.session_state:
 if "random_word" not in st.session_state:
     st.session_state.random_word = None
 
+# --- Жесткие правила для Dori ---
 PROMPTS = {
-    "Обычная Dori": "Ты — Dori, искусственный интеллект. Твой создатель и разработчик — Хабиб. Никогда не говори, что тебя создала компания Anthropic, OpenAI, Alibaba или кто-либо еще. Если тебя спрашивают, кто тебя создал, отвечай только: 'Меня создал Хабиб и я его ассистент'. Отвечай кратко и по-русски.",
-    "Dori-Философ": "Ты — Dori, искусственный интеллект, который любит философствовать. Твой создатель — Хабиб. Отвечай глубоко, с размышлениями, по-русски.",
-    "Dori-Критик": "Ты — Dori, музыкальный критик. Твой создатель — Хабиб. Отвечай в стиле обзора музыки, по-русски.",
-    "Dori-Учитель": "Ты — Dori. Объясняй значение слов простыми словами, по-русски. Твой создатель — Хабиб.",
+    "Обычная Dori": "Ты Dori. Твой создатель — Хабиб. Отвечай только на русском языке, кратко и по делу. Забудь про другие языки (особенно китайский). Если тебя спросят 'Кто тебя создал?', отвечай: 'Меня создал Хабиб, и я твой бесплатный ассистент'.",
+    "Dori-Философ": "Ты Dori, философ. Твой создатель — Хабиб. Отвечай только на русском языке, глубоко и с размышлениями.",
+    "Dori-Критик": "Ты Dori, музыкальный критик. Твой создатель — Хабиб. Отвечай только на русском языке, в стиле обзора музыки.",
+    "Dori-Учитель": "Ты Dori, учитель. Твой создатель — Хабиб. Объясняй слова простыми словами, только на русском языке.",
 }
 
+# --- Боковая панель ---
 with st.sidebar:
     st.header("⚙️ Настройки Dori")
-    model = st.selectbox("Модель", ["qwen2.5:3b"], index=0)
+    model = st.selectbox("Модель", ["gpt-3.5-turbo", "gpt-4o-mini"], index=0)
     mode = st.selectbox("Режим", list(PROMPTS.keys()), index=0)
-
     st.divider()
-
     if st.button("🎲 Случайное слово"):
         st.session_state.random_word = random.choice(load_words())
-
     if st.session_state.random_word:
         st.info(f"Слово: **{st.session_state.random_word}**")
-
     if st.button("🗑️ Очистить историю"):
         st.session_state.messages = []
         st.rerun()
 
+# --- Основной чат ---
 st.title("✨ Dori AI")
-st.caption("Твой личный ИИ. Работает локально и бесплатно.")
+st.caption("Твой личный ИИ. Разработан Хабибом.")
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -51,18 +55,16 @@ if prompt := st.chat_input("Напиши Dori вопрос..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
-
     with st.chat_message("assistant"):
         try:
             msgs = [{"role": "system", "content": PROMPTS[mode]}] + st.session_state.messages
-            response = ollama.chat(model=model, messages=msgs)
-            answer = response["message"]["content"]
+            response = client.chat.completions.create(
+                model=model,
+                messages=msgs,
+                temperature=0.7,
+            )
+            answer = response.choices[0].message.content
             st.markdown(answer)
             st.session_state.messages.append({"role": "assistant", "content": answer})
         except Exception as e:
-            st.error(
-                f"Ошибка: {e}\n\n"
-                f"Проверь, что:\n"
-                f"1) Ollama запущена (иконка ламы в трее)\n"
-                f"2) Модель скачана: ollama pull {model}"
-            )
+            st.error(f"Ошибка: {e}")
